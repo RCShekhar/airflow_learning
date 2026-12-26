@@ -1,6 +1,11 @@
 from datetime import datetime
 from airflow import DAG
-from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+from airflow.task.trigger_rule import TriggerRule
+from operators.spark_cluster import (
+    DropSparkClusterOperator,
+    StartSparkClusterOperator,
+    SubmitSparkJobOperator,
+)
 
 with DAG(
     dag_id="run_pyspark_cluster_job",
@@ -9,13 +14,26 @@ with DAG(
     catchup=False,
 ) as dag:
 
-    submit_spark_job = SparkSubmitOperator(
+    start_spark_cluster = StartSparkClusterOperator(
+        task_id="start_spark_cluster",
+        cluster_name="pyspark-{{ ts_nodash }}",
+    )
+
+    submit_spark_job = SubmitSparkJobOperator(
         task_id="process_data_on_spark",
-        conn_id="spark_default",
+        cluster_task_id="start_spark_cluster",
         application="/opt/airflow/dags/scripts/etl_job.py",
         conf={
             "spark.executor.memory": "1g",
             "spark.driver.memory": "1g",
         },
-        verbose=True,
     )
+
+    drop_spark_cluster = DropSparkClusterOperator(
+        task_id="drop_spark_cluster",
+        cluster_task_id="start_spark_cluster",
+        trigger_rule=TriggerRule.ALL_DONE,
+    )
+
+    start_spark_cluster.set_downstream(submit_spark_job)
+    submit_spark_job.set_downstream(drop_spark_cluster)

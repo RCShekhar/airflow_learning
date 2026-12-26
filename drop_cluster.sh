@@ -1,4 +1,2 @@
-docker compose -f $(pwd)/spark-compose.yaml down
-docker compose -f $(pwd)/airflow-compose.yaml down
-
-docker exec -it airflow-worker-1 spark-submit --version
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+docker compose -f "$SCRIPT_DIR/airflow-compose.yaml" down

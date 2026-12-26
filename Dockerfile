@@ -11,5 +11,6 @@ ENV JAVA_HOME=/usr/lib/jvm/default-java
 
 USER airflow
 RUN pip install --no-cache-dir \
+    docker==7.1.0 \
     pyspark==3.5.3 \
     apache-airflow-providers-apache-spark

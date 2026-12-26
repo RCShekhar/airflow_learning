@@ -11,7 +11,7 @@ services:
       - ../spark/shared_data:/opt/spark/shared_data
     networks:
       - spark-network
-    restart: unless-stopped
+    restart: "no"
 
   spark-worker:
     image: apache/spark:3.5.3
@@ -27,8 +27,9 @@ services:
       - ../spark/shared_data:/opt/spark/shared_data
     networks:
       - spark-network
-    restart: unless-stopped
+    restart: "no"
 
 networks:
   spark-network:
     name: spark-network
+    external: true
