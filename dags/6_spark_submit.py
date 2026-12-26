@@ -1,7 +1,7 @@
 from datetime import datetime
 from airflow import DAG
 from airflow.task.trigger_rule import TriggerRule
-from operators.spark_cluster import (
+from custom_operators.spark_cluster import (
     DropSparkClusterOperator,
     StartSparkClusterOperator,
     SubmitSparkJobOperator,
