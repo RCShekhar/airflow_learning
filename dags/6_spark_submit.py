@@ -22,7 +22,7 @@ with DAG(
     submit_spark_job = SubmitSparkJobOperator(
         task_id="process_data_on_spark",
         cluster_task_id="start_spark_cluster",
-        application="/opt/airflow/dags/scripts/etl_job.py",
+        application="/opt/airflow/src/spark_jobs/etl_job.py",
         conf={
             "spark.executor.memory": "1g",
             "spark.driver.memory": "1g",

@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import subprocess
 import time
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 SPARK_NETWORK = "spark-network"
 SPARK_IMAGE = "apache/spark:3.5.3"
+SPARK_DATA_CONTAINER_PATH = "/opt/spark-data"
 CLUSTER_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}\Z")
 
 
@@ -53,6 +55,13 @@ class StartSparkClusterOperator(BaseOperator):
                 "contain only letters, numbers, '.', '_' or '-'."
             )
 
+        spark_data_host_path = os.environ.get("SPARK_DATA_HOST_PATH")
+        if not spark_data_host_path or not os.path.isabs(spark_data_host_path):
+            raise RuntimeError(
+                "SPARK_DATA_HOST_PATH must be set to the absolute host path "
+                "of the shared Spark data directory."
+            )
+
         client = docker.from_env()
         created_containers = []
         master_name = f"{self.cluster_name}-master"
@@ -84,6 +93,12 @@ class StartSparkClusterOperator(BaseOperator):
                     master_name,
                 ],
                 network=SPARK_NETWORK,
+                volumes={
+                    spark_data_host_path: {
+                        "bind": SPARK_DATA_CONTAINER_PATH,
+                        "mode": "rw",
+                    }
+                },
                 ports={
                     "7077/tcp": ("127.0.0.1", 0),
                     "8080/tcp": ("127.0.0.1", 0),
@@ -102,6 +117,12 @@ class StartSparkClusterOperator(BaseOperator):
                     f"spark://{master_name}:7077",
                 ],
                 network=SPARK_NETWORK,
+                volumes={
+                    spark_data_host_path: {
+                        "bind": SPARK_DATA_CONTAINER_PATH,
+                        "mode": "rw",
+                    }
+                },
                 ports={"8081/tcp": ("127.0.0.1", 0)},
                 labels=labels,
             )

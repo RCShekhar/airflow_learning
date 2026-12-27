@@ -21,13 +21,14 @@ x-airflow-common:
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
     _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-}
     AIRFLOW_CONFIG: '/opt/airflow/config/airflow.cfg'
+    SPARK_DATA_HOST_PATH: ${SPARK_DATA_HOST_PATH:-}
   volumes:
     - ${AIRFLOW_PROJ_DIR:-.}/dags:/opt/airflow/dags
     - ${AIRFLOW_PROJ_DIR:-.}/logs:/opt/airflow/logs
     - ${AIRFLOW_PROJ_DIR:-.}/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
-    # Point this host path to the same ./shared_data folder used in spark-compose.yaml
-    - ../spark/shared_data:/opt/airflow/shared_data
+    - ${AIRFLOW_PROJ_DIR:-.}/src:/opt/airflow/src
+    - ${SPARK_DATA_HOST_PATH:-./spark_data}:/opt/spark-data
   user: "${AIRFLOW_UID:-50000}:0"
   networks:
     - spark-network
@@ -127,7 +128,8 @@ services:
       - ${AIRFLOW_PROJ_DIR:-.}/logs:/opt/airflow/logs
       - ${AIRFLOW_PROJ_DIR:-.}/config:/opt/airflow/config
       - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
-      - ../spark/shared_data:/opt/airflow/shared_data
+      - ${AIRFLOW_PROJ_DIR:-.}/src:/opt/airflow/src
+      - ${SPARK_DATA_HOST_PATH:-./spark_data}:/opt/spark-data
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-0}"

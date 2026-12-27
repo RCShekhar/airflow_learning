@@ -5,10 +5,20 @@ network; it does not start Spark. The Spark image is started only when
 `run_pyspark_cluster_job` runs.
 
 The DAG starts a uniquely named Spark master/worker pair, returns its cluster
-name through XCom, submits `dags/scripts/etl_job.py` to that master, and removes
-the Spark containers even if submission fails. The Airflow worker needs access
-to `/var/run/docker.sock` to manage the containers. On Linux, set `DOCKER_GID`
-in `.env` to the host Docker socket's group ID if it is not `0`.
+name through XCom, submits `src/spark_jobs/etl_job.py` to that
+master, and removes the Spark containers even if submission fails. The `src/`
+directory is mounted into all Airflow services at `/opt/airflow/src`, so DAGs
+can reference shared Python and Spark scripts there. The Airflow worker needs
+access to `/var/run/docker.sock` to manage the containers. On Linux, set
+`DOCKER_GID` in `.env` to the host Docker socket's group ID if it is not `0`.
+
+Spark job data is organized under `spark_data/inputs`,
+`spark_data/outputs`, and `spark_data/distributed_storage`. The startup script
+creates these directories and mounts the same host directory into all Airflow
+services and each on-demand Spark master/worker at `/opt/spark-data`. This is a
+shared host bind mount for the local Docker cluster, not HDFS or cloud storage.
+Use `/opt/spark-data/inputs`, `/opt/spark-data/outputs`, and
+`/opt/spark-data/distributed_storage` as paths in jobs.
 
 Run `drop_cluster.sh` to stop Airflow. To stop a Spark cluster manually, remove
 the corresponding `<cluster-name>-worker` and `<cluster-name>-master`

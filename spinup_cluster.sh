@@ -4,6 +4,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AIRFLOW_COMPOSE="$SCRIPT_DIR/airflow-compose.yaml"
 
+SPARK_DATA_HOST_PATH="${SPARK_DATA_HOST_PATH:-$SCRIPT_DIR/spark_data}"
+mkdir -p \
+    "$SPARK_DATA_HOST_PATH/inputs" \
+    "$SPARK_DATA_HOST_PATH/outputs" \
+    "$SPARK_DATA_HOST_PATH/distributed_storage"
+SPARK_DATA_HOST_PATH="$(cd "$SPARK_DATA_HOST_PATH" && pwd)"
+export SPARK_DATA_HOST_PATH
+
 if ! docker network inspect spark-network >/dev/null 2>&1; then
     docker network create spark-network >/dev/null
 fi
