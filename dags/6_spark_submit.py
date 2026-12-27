@@ -6,6 +6,7 @@ from custom_operators.spark_cluster import (
     StartSparkClusterOperator,
     SubmitSparkJobOperator,
 )
+from utils import SPARK_SCRIPT_PATH
 
 with DAG(
     dag_id="run_pyspark_cluster_job",
@@ -22,7 +23,7 @@ with DAG(
     submit_spark_job = SubmitSparkJobOperator(
         task_id="process_data_on_spark",
         cluster_task_id="start_spark_cluster",
-        application="/opt/airflow/src/spark_jobs/etl_job.py",
+        application=f"{SPARK_SCRIPT_PATH}/etl_job.py",
         conf={
             "spark.executor.memory": "1g",
             "spark.driver.memory": "1g",
