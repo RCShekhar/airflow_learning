@@ -1,5 +1,6 @@
 from datetime import datetime
 from airflow import DAG
+from airflow.sdk import Param
 from airflow.task.trigger_rule import TriggerRule
 from custom_operators.spark_cluster import (
     DropSparkClusterOperator,
@@ -13,11 +14,20 @@ with DAG(
     start_date=datetime(2025, 1, 1),
     schedule=None,
     catchup=False,
+    params={
+        "number_of_nodes": Param(
+            2,
+            type="integer",
+            minimum=2,
+            title="Spark cluster nodes (including master)",
+        )
+    },
 ) as dag:
 
     start_spark_cluster = StartSparkClusterOperator(
         task_id="start_spark_cluster",
         cluster_name="pyspark-{{ ts_nodash }}",
+        number_of_nodes="{{ params.number_of_nodes }}",
     )
 
     submit_spark_job = SubmitSparkJobOperator(

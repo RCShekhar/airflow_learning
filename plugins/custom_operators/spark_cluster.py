@@ -32,19 +32,31 @@ def _cluster_name_from_xcom(context: dict[str, Any], task_id: str) -> str:
     return cluster_name
 
 
+def _number_of_nodes(value: int | str) -> int:
+    if isinstance(value, bool):
+        raise ValueError("number_of_nodes must be an integer of at least 2.")
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+", value):
+        value = int(value)
+    if not isinstance(value, int) or value < 2:
+        raise ValueError("number_of_nodes must be an integer of at least 2.")
+    return value
+
+
 class StartSparkClusterOperator(BaseOperator):
-    template_fields = ("cluster_name",)
+    template_fields = ("cluster_name", "number_of_nodes")
 
     def __init__(
         self,
         *,
         cluster_name: str,
+        number_of_nodes: int | str = 2,
         spark_image: str = SPARK_IMAGE,
         startup_timeout: int = 180,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.cluster_name = cluster_name
+        self.number_of_nodes = number_of_nodes
         self.spark_image = spark_image
         self.startup_timeout = startup_timeout
 
@@ -55,6 +67,7 @@ class StartSparkClusterOperator(BaseOperator):
                 "contain only letters, numbers, '.', '_' or '-'."
             )
 
+        number_of_nodes = _number_of_nodes(self.number_of_nodes)
         spark_data_host_path = os.environ.get("SPARK_DATA_HOST_PATH")
         if not spark_data_host_path or not os.path.isabs(spark_data_host_path):
             raise RuntimeError(
@@ -65,7 +78,6 @@ class StartSparkClusterOperator(BaseOperator):
         client = docker.from_env()
         created_containers = []
         master_name = f"{self.cluster_name}-master"
-        worker_name = f"{self.cluster_name}-worker"
         labels = {
             "airflow.spark.cluster": self.cluster_name,
             "airflow.spark.managed": "true",
@@ -77,6 +89,7 @@ class StartSparkClusterOperator(BaseOperator):
                 self.cluster_name,
                 context["run_id"],
             )
+            logger.info("Starting Spark cluster with %s total nodes", number_of_nodes)
             try:
                 client.images.get(self.spark_image)
             except ImageNotFound:
@@ -108,29 +121,37 @@ class StartSparkClusterOperator(BaseOperator):
             created_containers.append(master)
             master.start()
 
-            worker = client.containers.create(
-                self.spark_image,
-                name=worker_name,
-                command=[
-                    "/opt/spark/bin/spark-class",
-                    "org.apache.spark.deploy.worker.Worker",
-                    f"spark://{master_name}:7077",
-                ],
-                network=SPARK_NETWORK,
-                volumes={
-                    spark_data_host_path: {
-                        "bind": SPARK_DATA_CONTAINER_PATH,
-                        "mode": "rw",
-                    }
-                },
-                ports={"8081/tcp": ("127.0.0.1", 0)},
-                labels=labels,
-            )
-            created_containers.append(worker)
-            worker.start()
+            workers = []
+            for worker_number in range(1, number_of_nodes):
+                worker_name = (
+                    f"{self.cluster_name}-worker"
+                    if worker_number == 1
+                    else f"{self.cluster_name}-worker-{worker_number}"
+                )
+                worker = client.containers.create(
+                    self.spark_image,
+                    name=worker_name,
+                    command=[
+                        "/opt/spark/bin/spark-class",
+                        "org.apache.spark.deploy.worker.Worker",
+                        f"spark://{master_name}:7077",
+                    ],
+                    network=SPARK_NETWORK,
+                    volumes={
+                        spark_data_host_path: {
+                            "bind": SPARK_DATA_CONTAINER_PATH,
+                            "mode": "rw",
+                        }
+                    },
+                    ports={"8081/tcp": ("127.0.0.1", 0)},
+                    labels=labels,
+                )
+                created_containers.append(worker)
+                worker.start()
+                workers.append((worker, worker_name))
 
-            self._wait_until_ready(master_name)
-            self._log_cluster_urls(master, worker, master_name, worker_name)
+            self._wait_until_ready(master_name, number_of_nodes - 1)
+            self._log_cluster_urls(master, workers, master_name)
             logger.info("Spark cluster %s is ready", self.cluster_name)
             return self.cluster_name
         except Exception:
@@ -148,7 +169,7 @@ class StartSparkClusterOperator(BaseOperator):
         finally:
             client.close()
 
-    def _wait_until_ready(self, master_name: str) -> None:
+    def _wait_until_ready(self, master_name: str, expected_workers: int) -> None:
         deadline = time.monotonic() + self.startup_timeout
         status_url = f"http://{master_name}:8080/json/"
 
@@ -156,7 +177,10 @@ class StartSparkClusterOperator(BaseOperator):
             try:
                 with urlopen(status_url, timeout=5) as response:
                     status = json.load(response)
-                if status.get("status") == "ALIVE" and status.get("aliveworkers", 0) > 0:
+                if (
+                    status.get("status") == "ALIVE"
+                    and status.get("aliveworkers", 0) >= expected_workers
+                ):
                     return
             except (OSError, URLError, ValueError):
                 logger.debug("Spark cluster %s is not ready yet", self.cluster_name)
@@ -170,13 +194,11 @@ class StartSparkClusterOperator(BaseOperator):
     def _log_cluster_urls(
         self,
         master: Any,
-        worker: Any,
+        workers: list[tuple[Any, str]],
         master_name: str,
-        worker_name: str,
     ) -> None:
         master_rpc_port = _published_port(master, 7077)
         master_ui_port = _published_port(master, 8080)
-        worker_ui_port = _published_port(worker, 8081)
 
         logger.info("Spark master URL (Docker network): spark://%s:7077", master_name)
         logger.info("Spark master URL (host): spark://localhost:%s", master_rpc_port)
@@ -185,11 +207,13 @@ class StartSparkClusterOperator(BaseOperator):
             "Spark master UI (Docker network): http://%s:8080",
             master_name,
         )
-        logger.info("Spark worker UI: http://localhost:%s", worker_ui_port)
-        logger.info(
-            "Spark worker UI (Docker network): http://%s:8081",
-            worker_name,
-        )
+        for worker, worker_name in workers:
+            worker_ui_port = _published_port(worker, 8081)
+            logger.info("Spark worker UI: http://localhost:%s", worker_ui_port)
+            logger.info(
+                "Spark worker UI (Docker network): http://%s:8081",
+                worker_name,
+            )
 
 
 def _published_port(container: Any, container_port: int) -> str:
@@ -257,16 +281,32 @@ class DropSparkClusterOperator(BaseOperator):
         errors = []
 
         try:
-            for suffix in ("worker", "master"):
-                container_name = f"{cluster_name}-{suffix}"
+            containers = client.containers.list(
+                all=True,
+                filters={
+                    "label": [
+                        f"airflow.spark.cluster={cluster_name}",
+                        "airflow.spark.managed=true",
+                    ]
+                },
+            )
+            containers.sort(
+                key=lambda container: bool(
+                    container.name and container.name.endswith("-master")
+                )
+            )
+            for container in containers:
                 try:
-                    client.containers.get(container_name).remove(force=True)
-                    logger.info("Removed Spark container %s", container_name)
+                    container.remove(force=True)
+                    logger.info("Removed Spark container %s", container.name)
                 except NotFound:
-                    logger.info("Spark container %s is already absent", container_name)
+                    logger.info("Spark container %s is already absent", container.name)
                 except Exception as error:
                     errors.append(error)
-                    logger.exception("Failed to remove Spark container %s", container_name)
+                    logger.exception(
+                        "Failed to remove Spark container %s",
+                        container.name,
+                    )
         finally:
             client.close()
 
